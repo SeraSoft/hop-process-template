@@ -203,8 +203,10 @@ hop-conf.sh -ec -e prod -ep myproject \
 config/template-env.json
 config/template-postgresql.json
 config/<project>-<env>.json
-/run/secrets/<project>_<env>
+/run/secrets/<project>
 ```
+
+The secret has the same name, `<project>`, in every environment: a DAG lists the secrets it needs (`run_hop_workflow(..., secrets=["<project>"])`) and the DAG file is identical in every environment, so the name cannot contain the environment. Each environment has its own secret with that name and its own values. The same holds for any other secret file of the project (e.g. `<project>_sftp_key`): a variable pointing to it has the same value in every environment and belongs in `config/<project>.json`.
 
 `tools/serasoft-register-env.sh` registers the same list, in the same order, for executions started by cron (see "Running with cron (`hop_runner.sh`)").
 
@@ -411,7 +413,7 @@ hop_runner.sh main.hwf -prj:<project> -env:<project>-prod -param:p_base_process_
 
 For local development with Hop GUI on Windows, `tools/serasoft-register-env.ps1` registers the project and one of its environments from `config/env/<env>.list`, like `tools/serasoft-register-env.sh` does on Linux. It runs on Windows PowerShell 5.1 (on every Windows 10/11) and PowerShell 7.
 
-1. **Secrets file.** Each `/run/secrets/<name>` line of the manifest is a Hop environment file with the variables of `config/secrets-example.json` and their real values, kept outside the repository in `%USERPROFILE%\.serasoft\secrets\<name>` or `<name>.json` (e.g. `C:\Users\me\.serasoft\secrets\myproject_local.json`):
+1. **Secrets file.** Each `/run/secrets/<name>` line of the manifest is a Hop environment file with the variables of `config/secrets-example.json` and their real values, kept outside the repository in `%USERPROFILE%\.serasoft\secrets\<name>` or `<name>.json` (e.g. `C:\Users\me\.serasoft\secrets\myproject.json`). The name is the same for every environment (see "Environments"): to register two environments of a project on one workstation, keep their secrets files in two folders and pass `-SecretsDir`. Never use the project's `config/` folder as secrets folder: `<name>.json` would match the common environment file `config/<project>.json`, which has no credentials:
 
    ```json
    { "variables": [ { "name": "myproject.db.pwd", "value": "..." } ] }
@@ -504,7 +506,7 @@ Exit codes:
 
 ### What is generated
 
-- `config/env/<env>.list`, the manifest read by the platform, in load order (a later file overrides an earlier one): `config/template-env.json`, `config/template-<db>.json`, `config/<project>.json`, `config/<project>-<env>.json`, `/run/secrets/<project>_<env>`.
+- `config/env/<env>.list`, the manifest read by the platform, in load order (a later file overrides an earlier one): `config/template-env.json`, `config/template-<db>.json`, `config/<project>.json`, `config/<project>-<env>.json`, `/run/secrets/<project>` (the same secret name in every environment).
 - `config/<project>.json`: the project variables common to all environments (taken from the old `config/project-config.json`).
 - `config/<project>-<env>.json` per environment: the template variables renamed to `serasoft.*`, values equal to the template default omitted, obsolete variables dropped, project variables unchanged. Log and temporary file names point to `/tmp/<project>/logs` and `/tmp/<project>/temp`.
 - `config/secrets-example.json`: every credential variable (names containing `password`, `pwd`, `psw`, `secret` or `token`) with an empty value. Credentials are never copied into the repository; the real file is the Docker secret named in the manifest.

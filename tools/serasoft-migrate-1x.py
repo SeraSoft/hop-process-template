@@ -701,9 +701,9 @@ def phase_config(plan):
             f"# Hop environment files for {env}, in load order: a later file overrides an earlier one.\n"
             f"# Read by the Serasoft Airflow platform; cron: tools/serasoft-register-env.sh --env {env}\n"
             f"config/template-env.json\nconfig/template-{plan.db}.json\nconfig/{p}.json\nconfig/{p}-{env}.json\n"
-            f"/run/secrets/{p}_{env}\n")
+            f"/run/secrets/{p}\n")   # same name in every environment: the DAG is identical everywhere
     write_json(d / "config/secrets-example.json",
-               {"variables": [env_entry(n, "", f"Credential: set it in the Docker secret {p}_<env>") for n in secrets]})
+               {"variables": [env_entry(n, "", f"Credential: set it in the Docker secret {p} of each environment") for n in secrets]})
     plan.report.secrets = secrets
     gi = d / ".gitignore"
     lines = read_text(gi).splitlines() if gi.exists() else []
@@ -806,7 +806,7 @@ def write_report(plan, exit_code):
                      "pre-phase: remove them (workflow · action · file)", rep.properties_loads)
     md += md_section("Runtime variables not carried over", rep.runtime_dropped)
     md += md_section("Extra root-workflow parameters without default (not carried over)", rep.params_without_default)
-    md += md_section(f"Credentials (config/secrets-example.json, Docker secret {p}_<env>)", rep.secrets)
+    md += md_section(f"Credentials (config/secrets-example.json, Docker secret {p})", rep.secrets)
     md += md_section("Old environment files with credentials removed from the repository", rep.old_env_files_removed)
     md += md_section("Credentials still in the Git history (file · variable names): rotate them",
                      rep.history_credentials)
@@ -814,7 +814,7 @@ def write_report(plan, exit_code):
                      rep.local_config_ignored)
     md += md_section("Deployment files probably not needed with the platform", rep.deployment)
     md += ["## Operator checklist", "",
-           f"- [ ] Docker secrets `{p}_<env>` with the variables of `config/secrets-example.json`",
+           f"- [ ] Docker secret `{p}` in each environment (same name everywhere) with the variables of `config/secrets-example.json`",
            "- [ ] Integrations database: `liquibase update` (db/liquibase/master.xml), then "
            f"`db/seed/{p}_config.sql`",
            "- [ ] DAG and `config/hop_projects.yaml` entry, or `tools/serasoft-register-env.sh` for cron",
