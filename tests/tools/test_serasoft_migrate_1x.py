@@ -337,7 +337,7 @@ def test_template_and_configuration(tmp_path):
             "config/fixture-101-dev.json", "config/secrets-example.json", "config/load_sales.properties"} <= files
     assert (d / "config/env/prod.list").read_text().splitlines()[-5:] == [
         "config/template-env.json", "config/template-postgresql.json", "config/fixture-101.json",
-        "config/fixture-101-prod.json", "/run/secrets/fixture-101_prod"]
+        "config/fixture-101-prod.json", "/run/secrets/fixture-101"]
     dev = {v["name"]: v["value"] for v in json.loads((d / "config/fixture-101-dev.json").read_text())["variables"]}
     assert dev["serasoft.integrations.db.host"] == "db-dev.example.invalid"
     assert dev["sales.db.host"] == "sales-dev.example.invalid"
@@ -347,6 +347,9 @@ def test_template_and_configuration(tmp_path):
     assert not any(SECRET in json.dumps(dev) for SECRET in ("pw-dev", "smtp-dev", "sales-dev\""))
     secrets = {v["name"] for v in json.loads((d / "config/secrets-example.json").read_text())["variables"]}
     assert secrets == {"serasoft.integrations.db.pwd", "serasoft.smtp.mail.psw", "sales.db.password"}
+    # one secret name for every environment: the DAG listing it is the same in every environment
+    assert (d / "config/env/dev.list").read_text().splitlines()[-1] == "/run/secrets/fixture-101"
+    assert "<env>" not in (d / "config/secrets-example.json").read_text()
     assert (d / "config/load_sales.properties").read_text().strip().endswith("p_period_type=M")
     pc = json.loads((d / "config/project-config.json").read_text())
     assert pc["config"]["variables"] == []
@@ -498,6 +501,7 @@ def test_full_migration(fx):
     report = (d / "docs/migration-report.md").read_text()
     for r_ in ("Process map", "Operator checklist"):
         assert r_ in report
+    assert "_<env>" not in report
     seed = next((d / "db/seed").glob("*_config.sql")).read_text()
     assert "INSERT INTO config.integrations_processes" in seed and "WHERE NOT EXISTS" in seed
     assert "SYSGE001" not in seed
