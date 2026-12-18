@@ -194,6 +194,11 @@
       "name" : "serasoft.execution.file.name",
       "value" : "${PROJECT_HOME}/temp/execution_file_${p_base_process_name}_${serasoft.project.main.workflow}_${v_process_run_timestamp}.csv",
       "description" : ""
+    },
+    {
+      "name" : "serasoft.check.connections",
+      "value" : "",
+      "description" : "Connections checked by check_connections.hwf besides integrations_db, comma-separated (names of metadata/rdbms)"
     }
   ]
 }
