@@ -1,0 +1,6 @@
+{
+  "variables" : [
+    { "name" : "serasoft.integrations.db.pwd", "value" : "wrong-integrations-password", "description" : "Lab: wrong integrations_db password" },
+    { "name" : "serasoft.check.connections", "value" : "check_ok", "description" : "Lab: connections checked by check_connections.hwf" }
+  ]
+}

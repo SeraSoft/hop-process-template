@@ -1,0 +1,5 @@
+{
+  "variables" : [
+    { "name" : "serasoft.check.connections", "value" : "check_ok, check_bad", "description" : "Lab: connections checked by check_connections.hwf" }
+  ]
+}

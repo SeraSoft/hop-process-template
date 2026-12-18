@@ -72,6 +72,7 @@ case "${1:-}" in
     docker run --rm --network "$NET" --user "$(id -u):$(id -g)" \
       -e HOME=/tmp -e HOP_CONFIG_FOLDER=/tmp/hop-config -e HOP_AUDIT_FOLDER=/tmp/hop-audit \
       -e LAB_PARAMS_SEPARATOR="${LAB_PARAMS_SEPARATOR:-}" \
+      -e LAB_EXTRA_ENV="${LAB_EXTRA_ENV:-}" \
       -v "$WORK/copy:/project" -v "$HERE:/tests:ro" \
       --entrypoint /bin/bash "apache/hop:$ver" /tests/entry.sh "$file" "$params" "$vars" \
       > "$WORK/hoprun.log" 2>&1
