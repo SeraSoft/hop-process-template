@@ -1,0 +1,5 @@
+{
+  "variables" : [
+    { "name" : "serasoft.check.connections", "value" : " check_ok ,, integrations_db_postgres , check_ok,", "description" : "Lab: connections checked by check_connections.hwf" }
+  ]
+}

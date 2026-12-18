@@ -683,11 +683,11 @@ hop-run -j <project> -e <environment> -r local \
 
 It checks, in this order, every item even after a failure:
 
-1. the `integrations_db` connection the template uses (`serasoft.integrations.db.connection.name`);
-2. each connection in `serasoft.check.connections` (names of `metadata/rdbms`, comma-separated; list only the connections the processes use, not those of manual tools; it can be set per environment in `config/<project>-<env>.json`). Names are trimmed, empty items are dropped and a name listed twice is checked once (the first occurrence is kept, so the integrations connection is never checked twice); an undefined variable counts as empty;
+1. the `integrations_db` connection the template uses (`serasoft.integrations.db.connection.name`; every `config/template-<db>.json` defines it, and if it is empty or undefined this connection is not checked);
+2. each connection in `serasoft.check.connections` (names of `metadata/rdbms`, comma-separated; list only the connections the processes use, not those of manual tools; it can be set per environment in `config/<project>-<env>.json`). Names cannot contain commas; they are trimmed, empty items are dropped and a name listed twice is checked once (the first occurrence is kept, so the integrations connection is never checked twice); an undefined variable counts as empty;
 3. `src/project/tools/check_credentials.hwf`, if the project has one: the project's own read-only check of other credentials (for example requesting an OAuth token, or opening an SFTP session without writing). It receives `p_base_process_name`, ends in success or failure and may log its own `[serasoft-check] item=<name> result=…` lines.
 
-A connection is checked with the Check DB connections action: it only connects, no SQL.
+A connection is checked with the Check DB connections action: it only connects, and runs the connection's connect-time SQL if one is configured (keep that SQL read-only).
 
 | Log line | Meaning |
 |---|---|
@@ -696,7 +696,7 @@ A connection is checked with the Check DB connections action: it only connects, 
 | `[serasoft-check] item=project-check result=OK\|FAILED\|SKIPPED` | the project check; `SKIPPED` when the project has none |
 | `[serasoft-check] result=OK\|FAILED` | overall result |
 
-After a failure the workflow also logs the error `Credentials check failed: see the [serasoft-check] lines above` and ends with exit code `1`. Exit code `0` means every item is OK. Passwords are never logged. Serasoft's Airflow library runs it from the DAG `mnt_verifica_credenziali_hop`.
+After a failure the workflow also logs the error `Credentials check failed: see the [serasoft-check] lines above` and ends with exit code `1`. Exit code `0` means every item is OK. The check never logs passwords itself, but a driver error can echo a password placed in a manual URL or in the connection options: keep passwords in the password field of the connection. Serasoft's Airflow library runs it from the DAG `mnt_verifica_credenziali_hop`.
 
 ## Process statuses and stale locks
 

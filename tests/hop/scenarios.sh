@@ -139,18 +139,34 @@ run_env() { # run_env <env file in the copy or ""> <file> [params]
   run "${@:2}"
   unset LAB_EXTRA_ENV
 }
+db_state() { # rows of the log tables and flags of the processes: must not change with a check
+  "$LAB" sql "SELECT (SELECT count(*) FROM logs.integrations_logs) || '/' ||
+    (SELECT count(*) FROM logs.integrations_log_events) || '/' ||
+    (SELECT string_agg(id || ':' || is_active || is_running, ',' ORDER BY id) FROM config.integrations_processes)"
+}
+line_of() { grep -nF -- "$1" "$LOG" | head -1 | cut -d: -f1; }
+before() { # before <text a> <text b>: the first line with a comes before the first line with b
+  local a b
+  a="$(line_of "$1")" b="$(line_of "$2")"
+  [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]]
+}
+only_in() { # only_in <text> <regexp>: every line with text (any case) matches the regexp
+  ! grep -iF -- "$1" "$LOG" | grep -vqE -- "$2"
+}
+count_is() { [[ "$(grep -cF -- "$1" "$LOG")" == "$2" ]]; }
 
 s_check_ok() {
   echo "credentials check: integrations_db and a project connection"
   check_setup
+  local state
+  state="$(db_state)"
   run_env env-ok.json "$CHECK" "p_base_process_name=credentials-check"
   check "exit code 0" rc_is 0
   check "integrations_db checked" log_has "[serasoft-check] item=connection:integrations_db_postgres result=OK"
   check "project connection checked" log_has "[serasoft-check] item=connection:check_ok result=OK"
   check "project check skipped" log_has "[serasoft-check] item=project-check result=SKIPPED"
   check "overall OK" log_has "[serasoft-check] result=OK"
-  check "no execution recorded" sql_is \
-    "SELECT count(*) FROM logs.integrations_logs WHERE integrations_processes_id='credentials-check'" 0
+  check "nothing written to integrations_db" [ "$(db_state)" == "$state" ]
 }
 
 s_check_failed_continues() {
@@ -159,10 +175,14 @@ s_check_failed_continues() {
   run_env env-two.json "$CHECK" "p_base_process_name=credentials-check"
   check "exit code 1" rc_is 1
   check "check_ok OK" log_has "[serasoft-check] item=connection:check_ok result=OK"
-  check "check_bad FAILED" log_has "[serasoft-check] item=connection:check_bad result=FAILED"
+  check "check_bad FAILED" log_has "[serasoft-check] item=connection:check_bad result=FAILED (reason in the error above)"
   check "project check still run" log_has "[serasoft-check] item=project-check result=SKIPPED"
   check "overall FAILED" log_has "[serasoft-check] result=FAILED"
   check "password not in the log" log_lacks "wrong-password"
+  # The lab integrations_db password is the word "password": it may only appear in the driver
+  # message and in the start-up line of Hop 2.19 ("Two-way password encoder initialized")
+  check "integrations password not in the log" only_in "password" \
+    "password authentication failed|Two-way password encoder initialized"
 }
 
 s_check_order() {
@@ -173,6 +193,32 @@ s_check_order() {
   run_env env-reversed.json "$CHECK" "p_base_process_name=credentials-check"
   check "exit code 1" rc_is 1
   check "check_ok checked after check_bad" log_has "[serasoft-check] item=connection:check_ok result=OK"
+  check "check_bad reported before check_ok" before \
+    "[serasoft-check] item=connection:check_bad result=FAILED" "[serasoft-check] item=connection:check_ok result=OK"
+}
+
+s_check_list() {
+  echo "credentials check: list trimmed, empty items and duplicates dropped"
+  check_setup
+  run_env env-list.json "$CHECK" "p_base_process_name=credentials-check"
+  check "exit code 0" rc_is 0
+  check "integrations_db checked once" count_is "[serasoft-check] item=connection:integrations_db_postgres result=OK" 1
+  check "check_ok checked once" count_is "[serasoft-check] item=connection:check_ok result=OK" 1
+  check "no empty name" log_lacks "item=connection: result"
+  check "integrations_db first" before \
+    "item=connection:integrations_db_postgres result=" "item=connection:check_ok result="
+}
+
+s_check_integrations_fails() {
+  echo "credentials check: wrong integrations_db password, every item still reported"
+  check_setup
+  run_env env-integrations-bad.json "$CHECK" "p_base_process_name=credentials-check"
+  check "exit code 1" rc_is 1
+  check "integrations_db FAILED" log_has "[serasoft-check] item=connection:integrations_db_postgres result=FAILED"
+  check "check_ok (same password variable) FAILED" log_has "[serasoft-check] item=connection:check_ok result=FAILED"
+  check "project check still reported" log_has "[serasoft-check] item=project-check result=SKIPPED"
+  check "overall FAILED" log_has "[serasoft-check] result=FAILED"
+  check "password not in the log" log_lacks "wrong-integrations-password"
 }
 
 s_check_empty() {
@@ -201,16 +247,23 @@ s_check_project_check() {
   check "ok: exit code 0" rc_is 0
   check "ok: project check ran" log_has "PROJECT CHECK RAN"
   check "ok: result OK" log_has "[serasoft-check] item=project-check result=OK"
+  check "ok: overall OK" log_has "[serasoft-check] result=OK"
   cp "$FIX/check_credentials_fail.hwf" "$COPY/src/project/tools/check_credentials.hwf"
   run_env "" "$CHECK" "p_base_process_name=credentials-check"
   check "fail: exit code 1" rc_is 1
   check "fail: result FAILED" log_has "[serasoft-check] item=project-check result=FAILED"
+  check "fail: overall FAILED" log_has "[serasoft-check] result=FAILED"
+  cp "$FIX/check_credentials_overwrite.hwf" "$COPY/src/project/tools/check_credentials.hwf"
+  run_env "" "$CHECK" "p_base_process_name=credentials-check"
+  check "flag overwritten: exit code 1" rc_is 1
+  check "flag overwritten: overall FAILED" log_has "[serasoft-check] result=FAILED"
+  check "flag overwritten: not OK" log_lacks "[serasoft-check] result=OK"
   rm -f "$COPY/src/project/tools/check_credentials.hwf"
 }
 
 SCENARIOS=(s_default s_regression s_short_name s_params s_params_invalid s_params_precedence
-           s_check_ok s_check_failed_continues s_check_order s_check_empty s_check_undefined
-           s_check_project_check)
+           s_check_ok s_check_failed_continues s_check_order s_check_list s_check_integrations_fails
+           s_check_empty s_check_undefined s_check_project_check)
 
 "$LAB" copy >/dev/null
 for s in "${SCENARIOS[@]}"; do "$s"; done

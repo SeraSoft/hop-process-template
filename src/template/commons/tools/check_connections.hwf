@@ -205,11 +205,11 @@
       <attributes_hac/>
     </action>
     <action>
-      <name>Any check failed?</name>
-      <description/>
+      <name>All checks passed?</name>
+      <description>Only an exact N is a pass: any other value (Y, overwritten, unresolved) is a failure</description>
       <type>SIMPLE_EVAL</type>
       <attributes/>
-      <comparevalue>Y</comparevalue>
+      <comparevalue>N</comparevalue>
       <fieldtype>string</fieldtype>
       <successbooleancondition>false</successbooleancondition>
       <successcondition>equal</successcondition>
@@ -351,37 +351,37 @@
     </hop>
     <hop>
       <from>Log project check OK</from>
-      <to>Any check failed?</to>
+      <to>All checks passed?</to>
       <enabled>Y</enabled>
       <evaluation>Y</evaluation>
       <unconditional>Y</unconditional>
     </hop>
     <hop>
       <from>Log project check FAILED</from>
-      <to>Any check failed?</to>
+      <to>All checks passed?</to>
       <enabled>Y</enabled>
       <evaluation>Y</evaluation>
       <unconditional>Y</unconditional>
     </hop>
     <hop>
       <from>Log project check SKIPPED</from>
-      <to>Any check failed?</to>
+      <to>All checks passed?</to>
       <enabled>Y</enabled>
       <evaluation>Y</evaluation>
       <unconditional>Y</unconditional>
     </hop>
     <hop>
-      <from>Any check failed?</from>
+      <from>All checks passed?</from>
       <to>Log result FAILED</to>
       <enabled>Y</enabled>
-      <evaluation>Y</evaluation>
+      <evaluation>N</evaluation>
       <unconditional>N</unconditional>
     </hop>
     <hop>
-      <from>Any check failed?</from>
+      <from>All checks passed?</from>
       <to>Log result OK</to>
       <enabled>Y</enabled>
-      <evaluation>N</evaluation>
+      <evaluation>Y</evaluation>
       <unconditional>N</unconditional>
     </hop>
     <hop>
