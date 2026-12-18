@@ -563,7 +563,7 @@ tests/hop/scenarios.sh 2.19.0     # all scenarios on Hop 2.19
 tests/hop/lab.sh down             # remove containers, network and tests/hop/work
 ```
 
-`tests/hop/lab.sh run <hop version> <file> [<params> [<variables>]]` runs a single workflow (e.g. `tests/hop/lab.sh run 2.16.0 main.hwf p_base_process_name=default`), prints `RC=<exit code>` and writes the Hop log to `tests/hop/work/hoprun.log`; call `tests/hop/lab.sh copy` first to refresh the copy. With `LAB_PARAMS_SEPARATOR` set (e.g. `LAB_PARAMS_SEPARATOR="#"`) the run passes it to `hop-run` as `-ps`. The lab environment (`tests/hop/lab-env.json`) disables every feedback email. Test processes: `vartest` and `uuidtest` (internal `id` different from `short_name`), both running `tests/hop/fixtures/start.hwf`, which logs the variables it receives.
+`tests/hop/lab.sh run <hop version> <file> [<params> [<variables>]]` runs a single workflow (e.g. `tests/hop/lab.sh run 2.16.0 main.hwf p_base_process_name=default`), prints `RC=<exit code>` and writes the Hop log to `tests/hop/work/hoprun.log`; call `tests/hop/lab.sh copy` first to refresh the copy. With `LAB_PARAMS_SEPARATOR` set (e.g. `LAB_PARAMS_SEPARATOR="#"`) the run passes it to `hop-run` as `-ps`. With `LAB_EXTRA_ENV` set to a path inside the container (e.g. `/project/tests-env.json`) that environment file is loaded after the lab ones. The lab environment (`tests/hop/lab-env.json`) disables every feedback email. Test processes: `vartest` and `uuidtest` (internal `id` different from `short_name`), both running `tests/hop/fixtures/start.hwf`, which logs the variables it receives.
 
 ## Process template environment variables
 
