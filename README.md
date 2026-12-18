@@ -620,6 +620,7 @@ The table below summarizes the set of base environment variables provided with t
 |serasoft.notactive.mail.text|Sample text message used when a process cannot be started because it is not active. It includes the base process name, hostname, and log file name|`<p>The process ${p_base_process_name} on server ${v_hostname} can't be started because <strong>is set to not active</strong>.</p><p>Execution log file available at: ${p_log_filename}</p><p>PLEASE DO NOT REPLAY TO THIS EMAIL!</p>`|
 |serasoft.execution.log.filename|Log file name, attached to the feedback mail inside `logs.zip`; outside the project folder where it is read-only (see "Files written by a process")|`${PROJECT_HOME}/logs/execution_log_${p_base_process_name}_${serasoft.project.main.workflow}_${v_process_run_timestamp}.log`|
 |serasoft.execution.file.name|File name with the events recorded, attached to the feedback mail inside `logs.zip`; outside the project folder where it is read-only (see "Files written by a process")|`${PROJECT_HOME}/temp/execution_file_${p_base_process_name}_${serasoft.project.main.workflow}_${v_process_run_timestamp}.csv`|
+|serasoft.check.connections|Connections checked by `check_connections.hwf` besides the `integrations_db` one, comma-separated (see "Checking the credentials of a project")|empty|
 
 ## Exit codes
 
@@ -630,6 +631,8 @@ The table below summarizes the set of base environment variables provided with t
 | `0` | The process ran and terminated successfully (possibly with application errors recorded in `integrations_log_details`, status `X`). |
 | `1` | The process failed, **or it was skipped**: another instance holds the single-instance lock, or the process is paused (`is_active` not `Y`). A skipped execution logs an explicit `SKIPPED: …` error message and still runs the post phase and the feedback email, if enabled for that case. |
 | `2`, `9` | General `hop-run` error / invalid parameters (Hop Run, *Possible exit codes*). |
+
+`check_connections.hwf` exits `0` when every credential is OK, `1` otherwise (see "Checking the credentials of a project").
 
 A skipped execution is reported as a failure on purpose: an orchestrator (cron, Apache Airflow) must not treat "nothing was processed" as success.
 
@@ -665,6 +668,35 @@ hop-run -j <project> -e <environment> -r local \
 When the lock is set but no execution of the process is recorded as running (no `R` row, for example a lock set by hand), the start time in the locked message, in the lock warning of `main.hwf` and in the lock email reads `unknown time (no running instance recorded)`.
 
 The check is not atomic: another instance can take the lock between the check and the run, so `main.hwf` keeps its own lock check. Serasoft's Airflow library runs this workflow before `main.hwf` (SeraSoft/airflow-dags#41).
+
+### Checking the credentials of a project
+
+`src/template/commons/tools/check_connections.hwf` checks, without running any process, that the project can open its database connections and pass its own credential checks with the values of an environment (environment files and secrets of the manifest). An orchestrator runs it after the secrets of an environment are created and before the first run. It writes nothing: no row in `integrations_db`, no lock, no feedback email.
+
+```
+hop-run -j <project> -e <environment> -r local \
+  -f ${PROJECT_HOME}/src/template/commons/tools/check_connections.hwf \
+  -p p_base_process_name=credentials-check
+```
+
+`p_base_process_name` is declared with the default `credentials-check`, and the workflow passes it on to the project check (below).
+
+It checks, in this order, every item even after a failure:
+
+1. the `integrations_db` connection the template uses (`serasoft.integrations.db.connection.name`);
+2. each connection in `serasoft.check.connections` (names of `metadata/rdbms`, comma-separated; list only the connections the processes use, not those of manual tools; it can be set per environment in `config/<project>-<env>.json`). Names are trimmed, empty items are dropped and a name listed twice is checked once (the first occurrence is kept, so the integrations connection is never checked twice); an undefined variable counts as empty;
+3. `src/project/tools/check_credentials.hwf`, if the project has one: the project's own read-only check of other credentials (for example requesting an OAuth token, or opening an SFTP session without writing). It receives `p_base_process_name`, ends in success or failure and may log its own `[serasoft-check] item=<name> result=…` lines.
+
+A connection is checked with the Check DB connections action: it only connects, no SQL.
+
+| Log line | Meaning |
+|---|---|
+| `[serasoft-check] item=connection:<name> result=OK` | connected |
+| `[serasoft-check] item=connection:<name> result=FAILED (reason in the error above)` | the error the action logged just before gives the reason (for example "password authentication failed", or a message that the connection could not be loaded for a name not in `metadata/rdbms`) |
+| `[serasoft-check] item=project-check result=OK\|FAILED\|SKIPPED` | the project check; `SKIPPED` when the project has none |
+| `[serasoft-check] result=OK\|FAILED` | overall result |
+
+After a failure the workflow also logs the error `Credentials check failed: see the [serasoft-check] lines above` and ends with exit code `1`. Exit code `0` means every item is OK. Passwords are never logged. Serasoft's Airflow library runs it from the DAG `mnt_verifica_credenziali_hop`.
 
 ## Process statuses and stale locks
 
