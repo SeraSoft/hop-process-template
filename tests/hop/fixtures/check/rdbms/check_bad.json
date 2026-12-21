@@ -1,0 +1,27 @@
+{
+  "rdbms": {
+    "POSTGRESQL": {
+      "databaseName": "${serasoft.integrations.db.name}",
+      "pluginId": "POSTGRESQL",
+      "accessType": 0,
+      "hostname": "${serasoft.integrations.db.host}",
+      "password": "wrong-password",
+      "pluginName": "PostgreSQL",
+      "port": "${serasoft.integrations.db.port}",
+      "attributes": {
+        "SUPPORTS_TIMESTAMP_DATA_TYPE": "Y",
+        "QUOTE_ALL_FIELDS": "N",
+        "EXTRA_OPTION_POSTGRESQL.stringtype": "unspecified",
+        "SUPPORTS_BOOLEAN_DATA_TYPE": "Y",
+        "FORCE_IDENTIFIERS_TO_LOWERCASE": "N",
+        "PRESERVE_RESERVED_WORD_CASE": "Y",
+        "SQL_CONNECT": "",
+        "FORCE_IDENTIFIERS_TO_UPPERCASE": "N",
+        "PREFERRED_SCHEMA_NAME": ""
+      },
+      "manualUrl": "",
+      "username": "${serasoft.integrations.db.user}"
+    }
+  },
+  "name": "check_bad"
+}
