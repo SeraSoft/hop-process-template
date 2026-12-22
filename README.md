@@ -206,9 +206,9 @@ config/<project>-<env>.json
 /run/secrets/<project>
 ```
 
-The secret has the same name, `<project>`, in every environment: a DAG lists the secrets it needs (`run_hop_workflow(..., secrets=["<project>"])`) and the DAG file is identical in every environment, so the name cannot contain the environment. Each environment has its own secret with that name and its own values. The same holds for any other secret file of the project (e.g. `<project>_sftp_key`): a variable pointing to it has the same value in every environment and belongs in `config/<project>.json`.
+The secret has the same name, `<project>`, in every environment: the definition of a scheduled job names the secrets it needs and is the same in every environment, so the name cannot contain the environment. Each environment has its own secret with that name and its own values. The same holds for any other secret file of the project (e.g. `<project>_sftp_key`): a variable pointing to it has the same value in every environment and belongs in `config/<project>.json`.
 
-`tools/serasoft-register-env.sh` registers the same list, in the same order, for executions started by cron (see "Running with cron (`hop_runner.sh`)").
+`tools/serasoft-register-env.sh` registers the same list, in the same order, for executions started by cron (see "Running with cron").
 
 Never add project variables to the template files: `tools/serasoft-sync.sh` overwrites them at every template update and `tools/serasoft-verify.sh` reports them as modified.
 
@@ -217,8 +217,18 @@ Never add project variables to the template files: `tools/serasoft-sync.sh` over
 A project may run with its folder read-only: on the Serasoft Airflow platform every job mounts the projects share read-only, and each new version of a project is a new folder. A process must never write inside `${PROJECT_HOME}`:
 
 - **Template log and event file**: `serasoft.execution.log.filename` and `serasoft.execution.file.name` default to `${PROJECT_HOME}/logs/…` and `${PROJECT_HOME}/temp/…` (`config/template-env.json`). Where the project folder is read-only, override them in an environment file listed only in the manifests of those environments (for example `config/airflow.json` in `config/env/<env>.list` of the platform environments, not in the manifest of the local Hop GUI), pointing to `/tmp/<project>/logs/…` and `/tmp/<project>/temp/…`. Otherwise every run logs `Could not create folder "…/logs"` and loses the execution log attached to the feedback mail.
-- **Work files of the project** (intermediate CSV or Excel files, exports, sort or staging folders, downloads): in a folder given by a project variable set per environment, under `/tmp/<project>/` on the platform. `/tmp` of the job container exists only while the job runs: enough for files written and read within the same execution. Enable "Create parent folder" in the output transforms, so that the folder is created at run time.
+- **Work files of the project** (intermediate CSV or Excel files, exports, sort or staging folders, downloads): in a folder given by a project variable set per environment, under `/tmp/<project>/` on the platform. `/tmp` of the job container exists only while the job runs: enough for files written and read within the same execution. Enable "Create parent folder" in the output transforms, so that the folder is created at run time. Actions that read or list a folder do not create it (for example an SFTP put of a local folder, a Shell action that works in it, an HTTP download): create it first with a "Create a folder" action, because in a new container it does not exist.
 - **Files that must outlive the execution** (outputs for other systems, archives): to a database or to a destination agreed with the platform administrator, for example a separate writable share; never to the projects share.
+
+## Rules for processes
+
+Rules learnt by moving projects to this template; they hold for any orchestrator.
+
+- **SQL Server connections**: type "MS SQL Server (Native)" (`MSSQLNATIVE`), whose Microsoft driver is in the Hop installation. The type "MS SQL Server" needs the jTDS driver, which is not.
+- **MySQL connections**: type "MySQL 8+". The driver, MySQL Connector/J, is not in the Hop installation and is GPL-licensed: never put it in the project repository. Whoever manages the Hop installation adds it to a folder listed in `HOP_SHARED_JDBC_FOLDERS` (default `lib/jdbc`).
+- **Events**: `EventsTraceTransform` resolves the positions of its fields on the first row it receives. Every input of one trace step must have the same row layout (same fields in the same order); rows with different layouts go to separate trace steps, for example after a "Filter rows" on the event code.
+- **Shell actions with an inline script**: the first line of the script must be `#!/bin/bash` (or another interpreter); without it the action fails with `Exec format error`.
+- **Folders**: see "Files written by a process". A process creates every folder it writes to or reads from under `/tmp`.
 
 ## Process parameters (`p_process_params`)
 
@@ -319,9 +329,9 @@ A Hop project may live in a subfolder of its repository (e.g. `etl/`, next to ot
 tools/serasoft-sync.sh --tag 3.4.0 --dest ../myrepo/etl
 ```
 
-Run the verify from the subfolder (in CI: `cd etl && tools/serasoft-verify.sh`). On the Serasoft Airflow platform, set `path: etl` for the project in `config/hop_projects.yaml` (SeraSoft/airflow-dags): the distribution copies only that subfolder.
+Run the verify from the subfolder (in CI: `cd etl && tools/serasoft-verify.sh`). An orchestrator that distributes the project copies only that subfolder (on the Serasoft Airflow platform, the project path is set in the platform configuration).
 
-The registration scripts name the Hop project after its folder by default: for a project in `etl/` pass the real name, `tools/serasoft-register-env.sh --project <name>` or `tools\serasoft-register-env.ps1 -Project <name>` (the same name as the `hop_projects.yaml` entry on the platform).
+The registration scripts name the Hop project after its folder by default: for a project in `etl/` pass the real name, `tools/serasoft-register-env.sh --project <name>` or `tools\serasoft-register-env.ps1 -Project <name>` (the same name the orchestrator uses).
 
 ### Checking a project
 
@@ -384,16 +394,16 @@ git rm --cached -r -q . && git reset --hard
 
 A project synced from Windows with an older sync and `core.autocrlf=true` has a manifest of CRLF files: run the sync again (3.5.1 or later, same tag) and commit the result.
 
-## Running with cron (`hop_runner.sh`)
+## Running with cron
 
-The Serasoft Airflow platform reads `config/env/<env>.list` at every run. On a machine where the project is started by cron with `hop_runner.sh` (SeraSoft/useful-scripts), the project and the environment must be registered in the installation's `hop-config.json` first. `tools/serasoft-register-env.sh` does it from the same manifest:
+The Serasoft Airflow platform reads `config/env/<env>.list` at every run. On a machine where cron starts the project, the project and the environment must be registered in the installation's `hop-config.json` first. `tools/serasoft-register-env.sh` does it from the same manifest:
 
 ```
 export HOP_HOME=/opt/hop
 <project>/tools/serasoft-register-env.sh --env prod
 ```
 
-- A project in a subfolder of its repository (see "Projects in a subfolder") has not been tried with `hop_runner.sh`.
+- A project in a subfolder of its repository (see "Projects in a subfolder") has not been tried with cron.
 - Each `/run/secrets/<name>` line of the manifest becomes `/etc/serasoft/secrets/<name>` (the folder the platform uses on its SSH targets; change it with `--secrets-dir`). Keep those files readable only by the user that runs Hop (`chmod 600`).
 - The project is registered with the name of its folder (`--project` to change it) and `config/project-config.json`; the environment is named `<project>-<env>` (`--hop-env` to change it), because environment names are shared by every project of the installation.
 - Every manifest line is checked first (missing or unreadable file, comma in a path, absolute path outside `/run/secrets/`): on error nothing is registered (exit code `1`; `64` for an unknown option or an invalid name).
@@ -401,13 +411,15 @@ export HOP_HOME=/opt/hop
 - Keep the project folder path ASCII and without `&`, `^`, `%`: the script refuses the latter (`cmd.exe` would interpret them), and non-ASCII characters may not survive the Windows console code pages.
 
 Re-run it after a change of the manifest: the existing environment gets the new file list. A project already registered with another folder is an error. If `hop-conf` fails after the project was registered, fix the cause and re-run: the project is kept and the environment is created.
-- `hop-conf` writes the `hop-config.json` of the installation (`$HOP_HOME/config`, or `HOP_CONFIG_FOLDER` when set): run the script with the same `HOP_HOME` and `HOP_CONFIG_FOLDER` that `hop_runner.sh` uses.
+- `hop-conf` writes the `hop-config.json` of the installation (`$HOP_HOME/config`, or `HOP_CONFIG_FOLDER` when set): run the script with the same `HOP_HOME` and `HOP_CONFIG_FOLDER` as the cron job.
 
-Then:
+Then start `main.hwf` with `hop-run.sh` in the crontab, quoting `${PROJECT_HOME}` so that the shell leaves it to Hop, and redirect the output to a log file:
 
 ```
-hop_runner.sh main.hwf -prj:<project> -env:<project>-prod -param:p_base_process_name=<process>
+0 6 * * * /opt/hop/hop-run.sh -j <project> -e <project>-prod -r local -f '${PROJECT_HOME}/main.hwf' -p 'p_base_process_name=<process>' >> /var/log/hop/<project>-<process>.log 2>&1
 ```
+
+See "Process parameters" for `p_process_params`. A start script of your own can add what cron does not give: one log file per run, the environment variables of the Hop installation (`HOP_HOME`, `HOP_CONFIG_FOLDER`, `HOP_SHARED_JDBC_FOLDERS`).
 
 ## Registering a local environment on Windows
 
@@ -432,6 +444,19 @@ For local development with Hop GUI on Windows, `tools/serasoft-register-env.ps1`
 Keep the project folder path ASCII and without `&`, `^`, `%`: the script refuses the latter (`cmd.exe` would interpret them), and non-ASCII characters may not survive the Windows console code pages.
 
 Re-run it after a change of the manifest: the environment gets the new file list. It stops before touching `hop-config.json` when a file of the manifest is missing, and when the project is already registered with another folder (use `-Project`).
+
+## Putting a project into service
+
+The steps for each environment (dev, test, prod), in this order, for a new project and for a migrated one. They do not depend on the orchestrator, except step 5.
+
+1. **Integrations database**: create or update the schema with Liquibase (see "Support database creation"), then run `db/seed/<project>_config.sql`, which declares the processes and the event categories of the project. When several projects share the database, only the seed of the new project is needed.
+2. **Environment file**: `config/<project>-<env>.json` holds the real values of the environment (hosts, ports, users, mail addresses), with no placeholder left.
+3. **Secrets**: one file per `/run/secrets/<name>` line of `config/env/<env>.list`, with the variables of `config/secrets-example.json` and their values: a Docker secret on the Serasoft Airflow platform, a file under `/etc/serasoft/secrets/` with cron (see "Running with cron"). Never in the repository.
+4. **What the processes need outside the repository**: JDBC drivers missing from the Hop installation (see "Rules for processes"), Hop plugins (for example `EventsTraceTransform`), input folders and writable destinations (see "Files written by a process"), commands used by Shell actions (for example `unzip`, `curl`).
+5. **Registration in the orchestrator**: with cron, `tools/serasoft-register-env.sh` and the crontab (see "Running with cron"). Any other orchestrator reads `config/env/<env>.list` at every run, passes `p_process_params` (see "Process parameters") and can use `check_state.hwf` and the result marker (see "Exit codes").
+6. **Credentials check**: `check_connections.hwf` (see "Checking the credentials of a project") with the values of the environment.
+7. **First run**, then check its row in `logs.integrations_logs` (`proc_status` `T`, or `X` with the application errors in `integrations_log_details`), the events written and the feedback mail.
+8. **Cut-over**: stop the old deployment before the first scheduled run of the new one. The single-instance lock protects only executions that share the same integrations database.
 
 ## Migrating a template 1.0.x project
 
@@ -515,13 +540,7 @@ Exit codes:
 
 ### Report and operator checklist
 
-`docs/migration-report.md` (committed in phase 6) lists the inputs, the process map, the moves, the rewrite counts, template files that differ from 1.0.1 (possible customisations), unresolved references, event-writing steps, variables (mapped, dropped, credentials, project, filesystem paths), and project deployment files (`Dockerfile`, `.gitlab-ci.yml`, `other/hop-config.json`, ...), which are reported and not removed. It ends with the checklist to complete before cut-over:
-
-1. Create the secrets (one per environment, from `config/secrets-example.json`).
-2. Create the database with Liquibase and load `db/seed/<project>_config.sql`.
-3. Register the project: DAG and `hop_projects.yaml` on the platform, or `tools/serasoft-register-env.sh` where cron starts the project (see "Running with cron").
-4. Rotate the credentials that were in the old environment files or in the repository history.
-5. Cut over from the old deployment.
+`docs/migration-report.md` (committed in phase 6) lists the inputs, the process map, the moves, the rewrite counts, template files that differ from 1.0.1 (possible customisations), unresolved references, event-writing steps, variables (mapped, dropped, credentials, project, filesystem paths), and project deployment files (`Dockerfile`, `.gitlab-ci.yml`, `other/hop-config.json`, ...), which are reported and not removed. It ends with the checklist to complete before cut-over: the steps of "Putting a project into service", and the rotation of the credentials that were in the old environment files or in the repository history.
 
 ### What the tool does not do
 
@@ -645,7 +664,7 @@ A skipped execution is reported as a failure on purpose: an orchestrator (cron, 
 | `skipped_locked` | another instance holds the single-instance lock |
 | `skipped_paused` | the process is paused (`is_active` not `Y`) |
 
-Nothing is written for a normal run or a failure: the orchestrator must remove the file before the run, and give each run its own file if runs can overlap. If the variable is not set (cron, manual runs) nothing changes. A failure while writing the file still ends the execution with exit code `1`. Serasoft's Airflow library uses this marker to report the two cases with dedicated exit codes (76 and 77, SeraSoft/airflow-dags#40).
+Nothing is written for a normal run or a failure: the orchestrator must remove the file before the run, and give each run its own file if runs can overlap. If the variable is not set (cron, manual runs) nothing changes. A failure while writing the file still ends the execution with exit code `1`. The Serasoft Airflow platform uses this marker to report the two cases with dedicated exit codes.
 
 ### Checking whether a process can run
 
@@ -667,7 +686,7 @@ hop-run -j <project> -e <environment> -r local \
 
 When the lock is set but no execution of the process is recorded as running (no `R` row, for example a lock set by hand), the start time in the locked message, in the lock warning of `main.hwf` and in the lock email reads `unknown time (no running instance recorded)`.
 
-The check is not atomic: another instance can take the lock between the check and the run, so `main.hwf` keeps its own lock check. Serasoft's Airflow library runs this workflow before `main.hwf` (SeraSoft/airflow-dags#41).
+The check is not atomic: another instance can take the lock between the check and the run, so `main.hwf` keeps its own lock check. The Serasoft Airflow platform runs this workflow before `main.hwf`.
 
 ### Checking the credentials of a project
 
@@ -696,7 +715,7 @@ A connection is checked with the Check DB connections action: it only connects, 
 | `[serasoft-check] item=project-check result=OK\|FAILED\|SKIPPED` | the project check; `SKIPPED` when the project has none |
 | `[serasoft-check] result=OK\|FAILED` | overall result |
 
-After a failure the workflow also logs the error `Credentials check failed: see the [serasoft-check] lines above` and ends with exit code `1`. Exit code `0` means every item is OK. The check never logs passwords itself, but a driver error can echo a password placed in a manual URL or in the connection options: keep passwords in the password field of the connection. Serasoft's Airflow library runs it from the DAG `mnt_verifica_credenziali_hop`.
+After a failure the workflow also logs the error `Credentials check failed: see the [serasoft-check] lines above` and ends with exit code `1`. Exit code `0` means every item is OK. The check never logs passwords itself, but a driver error can echo a password placed in a manual URL or in the connection options: keep passwords in the password field of the connection. The Serasoft Airflow platform runs it from a maintenance job.
 
 ## Process statuses and stale locks
 
